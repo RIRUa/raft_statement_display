@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package raft.v1;
+
+// RaftService はノード間で使う Raft の RPC（論文 Figure 2）。
+service RaftService {
+  // RequestVote は Candidate が票を集めるために呼ぶ。
+  rpc RequestVote(RequestVoteRequest) returns (RequestVoteResponse);
+  // AppendEntries は Leader がログ複製とハートビートのために呼ぶ。
+  rpc AppendEntries(AppendEntriesRequest) returns (AppendEntriesResponse);
+}
+
+enum EntryType {
+  ENTRY_TYPE_UNSPECIFIED = 0;
+  // 新しい Leader が就任直後に書く空エントリ。過去 term のエントリを安全にコミットするために必要。
+  ENTRY_TYPE_NOOP = 1;
+  // ステートマシンに適用するコマンド。
+  ENTRY_TYPE_COMMAND = 2;
+  // クラスタの構成。コミットを待たず、ログに入った時点で有効になる。
+  ENTRY_TYPE_CONFIG = 3;
+}
+
+message Member {
+  string id = 1;
+  string address = 2;
+  // false なら Learner。複製は受けるが、選挙にも過半数にも数えない。
+  bool voter = 3;
+}
+
+message Entry {
+  // 1 始まりのログ位置。
+  uint64 index = 1;
+  uint64 term = 2;
+  EntryType type = 3;
+  // COMMAND のときのコマンド。
+  bytes data = 4;
+  // CONFIG のときの全メンバー（差分ではない）。
+  repeated Member members = 5;
+}
+
+message RequestVoteRequest {
+  uint64 term = 1;
+  string candidate_id = 2;
+  uint64 last_log_index = 3;
+  uint64 last_log_term = 4;
+}
+
+message RequestVoteResponse {
+  uint64 term = 1;
+  bool vote_granted = 2;
+}
+
+message AppendEntriesRequest {
+  uint64 term = 1;
+  string leader_id = 2;
+  uint64 prev_log_index = 3;
+  uint64 prev_log_term = 4;
+  // 空ならハートビート。
+  repeated Entry entries = 5;
+  uint64 leader_commit = 6;
+}
+
+message AppendEntriesResponse {
+  uint64 term = 1;
+  bool success = 2;
+  // success = false のとき、Leader が次に送るべき位置。1 件ずつ戻る往復を省く。
+  uint64 conflict_index = 3;
+}

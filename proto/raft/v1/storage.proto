@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package raft.v1;
+
+import "raft/v1/raft.proto";
+
+// WalRecord は WAL ファイルの 1 レコード。先頭から順に再生すると永続状態が復元される。
+message WalRecord {
+  oneof record {
+    HardState hard_state = 1;
+    Entry append = 2;
+    // この index 以降のログを捨てる。
+    uint64 truncate_from = 3;
+  }
+}
+
+// HardState は RPC に応答する前に永続化しなければならない状態。
+message HardState {
+  uint64 term = 1;
+  string voted_for = 2;
+}

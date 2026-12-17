@@ -1,0 +1,57 @@
+[tools]
+go = "latest"
+"go:golang.org/x/tools/gopls" = "0.24.0"
+neovim = "latest"
+tmux = "latest"
+# protobuf のコード生成
+buf = "1.76.0"
+protoc-gen-go = "1.36.12"
+protoc-gen-connect-go = "1.21.0"
+# フロントエンド（Next.js を bun ランタイムで動かす）
+bun = "1.4.5"
+# ローカル Kubernetes
+kind = "0.33.0"
+kubectl = "1.37.4"
+
+[tasks.setup]
+description = "フロントエンドの依存関係をインストール"
+dir = "web"
+run = "bun install --frozen-lockfile"
+
+[tasks.gen]
+description = "proto から Go / TypeScript のコードを生成"
+depends = ["setup"]
+dir = "proto"
+run = ["buf lint", "buf generate"]
+
+[tasks.test]
+description = "Go のテスト（race detector 付き）と TypeScript の型検査・テスト"
+run = [
+  "cd app && go vet ./... && go test -race ./...",
+  "cd web && bun run typecheck && bun test",
+]
+
+[tasks.dev]
+description = "K8s なしで Raft 5 ノードと Next.js をローカル起動（Ctrl-C で全て終了）"
+depends = ["setup"]
+run = "bun scripts/dev.ts"
+
+# k8s:* は普段の kubeconfig（GKE など）を誤操作しないよう、専用の .kube/config だけを使う
+[tasks."k8s:up"]
+description = "kind クラスタを作成し、イメージをビルドしてデプロイ"
+run = "bash scripts/k8s-up.sh"
+
+[tasks."k8s:open"]
+description = "ダッシュボードを http://localhost:3100 に転送"
+env = { KUBECONFIG = "{{config_root}}/.kube/config" }
+run = "kubectl -n raft port-forward svc/raft-web 3100:80"
+
+[tasks."k8s:status"]
+description = "Pod の状態を表示"
+env = { KUBECONFIG = "{{config_root}}/.kube/config" }
+run = "kubectl -n raft get pods,svc,pvc -o wide"
+
+[tasks."k8s:down"]
+description = "kind クラスタを削除（データも消える）"
+env = { KUBECONFIG = "{{config_root}}/.kube/config" }
+run = "kind delete cluster --name raft"

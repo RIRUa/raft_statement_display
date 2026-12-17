@@ -1,0 +1,94 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: raft-web
+---
+# 許可するのは、この StatefulSet の台数を変えることだけ。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: raft-scaler
+rules:
+  - apiGroups: [apps]
+    resources: [statefulsets/scale]
+    resourceNames: [raft]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: raft-scaler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: raft-scaler
+subjects:
+  - kind: ServiceAccount
+    name: raft-web
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: raft-web
+spec:
+  selector:
+    app: raft-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: raft-web
+spec:
+  # ノード増減の排他制御をプロセス内で行うため、1 台だけで動かす。
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: raft-web
+  template:
+    metadata:
+      labels:
+        app: raft-web
+    spec:
+      serviceAccountName: raft-web
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: raft-web:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: RAFT_NODE_ADDRESS
+              value: http://raft-{n}.raft-headless:8080
+            - name: RAFT_SEED_COUNT
+              value: "5"
+            - name: RAFT_MAX_NODES
+              value: "9"
+            - name: RAFT_STATEFULSET
+              value: raft
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]

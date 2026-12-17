@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+package raft.v1;
+
+import "google/protobuf/timestamp.proto";
+import "raft/v1/raft.proto";
+
+// ObserverService は可視化と障害注入のための API。
+service ObserverService {
+  // GetStatus は現在の状態を 1 回だけ返す。
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  // Watch は最初に現在の状態を送り、以後は状態とイベントを流し続ける。
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+  // SetFault は障害状態を丸ごと置き換える。空の Fault で復旧する。
+  // 無効化されている環境では PERMISSION_DENIED を返す。
+  rpc SetFault(SetFaultRequest) returns (SetFaultResponse);
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_FOLLOWER = 1;
+  ROLE_CANDIDATE = 2;
+  ROLE_LEADER = 3;
+}
+
+message NodeStatus {
+  string id = 1;
+  Role role = 2;
+  uint64 term = 3;
+  // 現在の term で投票した相手。未投票なら空。
+  string voted_for = 4;
+  // 認識している Leader。不明なら空。
+  string leader_id = 5;
+  uint64 commit_index = 6;
+  uint64 last_applied = 7;
+  uint64 last_log_index = 8;
+  // 今回の選挙タイムアウト（乱数で決まる）と、その残り時間。Leader では 0。
+  uint32 election_timeout_ms = 9;
+  uint32 election_remaining_ms = 10;
+  // Candidate のとき、自分に投票したノード（自身を含む）。
+  repeated string votes = 11;
+  // Leader のとき、各ノードへの複製状況。
+  repeated PeerProgress peers = 12;
+  // ログの末尾（古い順）。
+  repeated LogEntrySummary log_tail = 13;
+  Fault fault = 14;
+  // このノードが認識している最新の構成。
+  repeated Member members = 15;
+}
+
+message PeerProgress {
+  string id = 1;
+  uint64 next_index = 2;
+  uint64 match_index = 3;
+}
+
+message LogEntrySummary {
+  uint64 index = 1;
+  uint64 term = 2;
+  // 人が読むための要約（例: "PUT x=1"）。
+  string description = 3;
+}
+
+message Fault {
+  // true の間、RPC にもタイマーにも反応しない（クラッシュの模擬）。
+  bool stopped = 1;
+  // true の間、他ノードとの通信を双方向に遮断する（ネットワーク分断の模擬）。
+  bool isolated = 2;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  // 選挙タイムアウトにより Candidate になった。
+  EVENT_TYPE_ELECTION_STARTED = 1;
+  // peer に投票した。
+  EVENT_TYPE_VOTE_GRANTED = 2;
+  // peer への投票を拒否した。
+  EVENT_TYPE_VOTE_DENIED = 3;
+  // peer から票を得た。
+  EVENT_TYPE_VOTE_RECEIVED = 4;
+  EVENT_TYPE_BECAME_LEADER = 5;
+  // Leader / Candidate から Follower に戻った。
+  EVENT_TYPE_STEPPED_DOWN = 6;
+  // コミット位置が進んだ。
+  EVENT_TYPE_COMMITTED = 7;
+  // Leader と矛盾する未コミットのログを捨てた。
+  EVENT_TYPE_LOG_TRUNCATED = 8;
+  EVENT_TYPE_FAULT_CHANGED = 9;
+  EVENT_TYPE_REQUEST_VOTE_SENT = 10;
+  EVENT_TYPE_APPEND_ENTRIES_SENT = 11;
+  // 障害注入により peer への RPC を破棄した。
+  EVENT_TYPE_RPC_DROPPED = 12;
+  // 以下 3 つは構成を変更した Leader だけが出す。
+  EVENT_TYPE_MEMBER_ADDED = 13;
+  EVENT_TYPE_MEMBER_PROMOTED = 14;
+  EVENT_TYPE_MEMBER_REMOVED = 15;
+}
+
+message RaftEvent {
+  // ノード内の連番。飛んでいれば購読側が取りこぼしている。
+  uint64 seq = 1;
+  google.protobuf.Timestamp time = 2;
+  string node_id = 3;
+  uint64 term = 4;
+  EventType type = 5;
+  // 相手ノード（あれば）。
+  string peer_id = 6;
+  // COMMITTED: 新しいコミット位置 / LOG_TRUNCATED: 捨てた先頭位置。
+  uint64 index = 7;
+  // APPEND_ENTRIES_SENT: 送ったエントリ数。0 ならハートビート。
+  uint32 entry_count = 8;
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  NodeStatus status = 1;
+}
+
+message WatchRequest {}
+
+message WatchResponse {
+  oneof payload {
+    NodeStatus status = 1;
+    RaftEvent event = 2;
+  }
+}
+
+message SetFaultRequest {
+  Fault fault = 1;
+}
+
+message SetFaultResponse {}

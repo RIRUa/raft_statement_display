@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package raft.v1;
+
+// ClusterService はクラスタの構成を 1 台ずつ変更する。
+// Leader 以外が受けると FAILED_PRECONDITION と NotLeaderDetail を返す。
+// 前の変更が確定していなければ ABORTED を返すので、呼び出し側が再試行する。
+service ClusterService {
+  // AddMember はノードを Learner として加える。
+  // ログが追いつくと Leader が自動で投票メンバーに昇格させる。参加済みなら ALREADY_EXISTS。
+  rpc AddMember(AddMemberRequest) returns (AddMemberResponse);
+  // RemoveMember はノードを外す。応答後はプロセスを止めてよい。未参加なら NOT_FOUND。
+  rpc RemoveMember(RemoveMemberRequest) returns (RemoveMemberResponse);
+}
+
+message AddMemberRequest {
+  string id = 1;
+  // 他ノードから到達できる URL。
+  string address = 2;
+}
+
+message AddMemberResponse {}
+
+message RemoveMemberRequest {
+  string id = 1;
+}
+
+message RemoveMemberResponse {}

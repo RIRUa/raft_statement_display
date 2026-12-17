@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: raft-config
+data:
+  # 最初にクラスタを作る 5 台。Web から追加したノードはここに書かなくてよい。
+  PEERS: >-
+    raft-0=http://raft-0.raft-headless:8080,
+    raft-1=http://raft-1.raft-headless:8080,
+    raft-2=http://raft-2.raft-headless:8080,
+    raft-3=http://raft-3.raft-headless:8080,
+    raft-4=http://raft-4.raft-headless:8080
+  # 選挙を目で追えるよう、一般的な値（数百 ms）より遅くしている。
+  HEARTBEAT_INTERVAL: 300ms
+  ELECTION_TIMEOUT_MIN: 1500ms
+  ELECTION_TIMEOUT_MAX: 3s
+  # Web からの停止・分断を許可する。学習用以外では "false" にすること。
+  FAULT_INJECTION: "true"
+---
+# 各 Pod に固定の DNS 名を与える。
+apiVersion: v1
+kind: Service
+metadata:
+  name: raft-headless
+spec:
+  clusterIP: None
+  # Ready になる前から互いを見つけ、選挙を始められるようにする。
+  publishNotReadyAddresses: true
+  selector:
+    app: raft
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: raft
+spec:
+  serviceName: raft-headless
+  # 初期台数。以後は Web が増減する。そのまま再適用すると 5 台に戻り、
+  # 参加中のノードを止めてしまうため、更新には scripts/k8s-up.sh を使うこと。
+  replicas: 5
+  podManagementPolicy: Parallel
+  # Web がクラスタから外したノードのディスクは再利用しない。
+  persistentVolumeClaimRetentionPolicy:
+    whenScaled: Delete
+    whenDeleted: Retain
+  selector:
+    matchLabels:
+      app: raft
+  template:
+    metadata:
+      labels:
+        app: raft
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: raft
+      containers:
+        - name: raft
+          image: raft-node:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: DATA_DIR
+              value: /data
+          envFrom:
+            - configMapRef:
+                name: raft-config
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 100Mi
+---
+# ノードのメンテナンスなどで同時に止まる Pod を 1 台に抑え、過半数を保つ。
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: raft
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: raft
+---
+# API に認証がないため、Raft ノード同士と Web からの通信だけを許可する。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: raft
+spec:
+  podSelector:
+    matchLabels:
+      app: raft
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: raft
+        - podSelector:
+            matchLabels:
+              app: raft-web
+      ports:
+        - port: http

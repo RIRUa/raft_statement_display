@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package raft.v1;
+
+// KvService は Raft 上に載せた Key-Value ストアのクライアント API。
+// Leader 以外が受けると FAILED_PRECONDITION と NotLeaderDetail を返す。
+service KvService {
+  // Put は過半数に複製され、適用されてから応答する。
+  rpc Put(PutRequest) returns (PutResponse);
+  // Delete は過半数に複製され、適用されてから応答する。
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // Get は ReadIndex 方式による線形化可能な読み取り。
+  rpc Get(GetRequest) returns (GetResponse);
+}
+
+// Command は Entry.data に入るステートマシンへの命令。
+message Command {
+  oneof op {
+    PutRequest put = 1;
+    DeleteRequest delete = 2;
+  }
+}
+
+message PutRequest {
+  string key = 1;
+  string value = 2;
+}
+
+message PutResponse {
+  // 書き込みが入ったログ位置。
+  uint64 index = 1;
+}
+
+message DeleteRequest {
+  string key = 1;
+}
+
+message DeleteResponse {
+  uint64 index = 1;
+}
+
+message GetRequest {
+  string key = 1;
+}
+
+message GetResponse {
+  bool found = 1;
+  string value = 2;
+}
+
+message NotLeaderDetail {
+  // 受信ノードが知っている Leader。不明なら空。
+  string leader_id = 1;
+}
