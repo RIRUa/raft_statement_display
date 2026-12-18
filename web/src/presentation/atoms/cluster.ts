@@ -6,6 +6,7 @@ import {
   emptyCluster,
   isStaleLeader,
   leaderOf,
+  linksOf,
   membersOf,
   quorumOf,
   type ClusterState,
@@ -68,6 +69,7 @@ export type NodeView = ReturnType<(typeof nodesAtom)["read"]>[number];
 export const leaderAtom = atom((get) => leaderOf(get(clusterAtom)));
 export const quorumAtom = atom((get) => quorumOf(get(clusterAtom)));
 export const memberCountAtom = atom((get) => membersOf(get(clusterAtom)).length);
+export const linksAtom = atom((get) => linksOf(get(clusterAtom)));
 export const packetsAtom = atom((get) => get(clusterAtom).packets);
 export const eventsAtom = atom((get) => get(clusterAtom).events);
 export const historyAtom = atom((get) => get(clusterAtom).history);

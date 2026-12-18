@@ -5,6 +5,7 @@ import {
   emptyCluster,
   isStaleLeader,
   leaderOf,
+  linksOf,
   quorumOf,
   type NodeStatus,
 } from "./cluster";
@@ -41,4 +42,20 @@ test("状態が変わったときだけ履歴を区切る", () => {
   ]);
   s = applyMessages(s, [{ kind: "forgotten", nodeId: "a" }], 30);
   expect(s.nodes).toEqual({});
+});
+
+test("実際に通信するノード間だけを結ぶ", () => {
+  const withLearner = [...members, { id: "d", address: "d", voter: false }];
+  const links = (...over: Partial<NodeStatus>[]) =>
+    linksOf(applyMessages(emptyCluster, ["a", "b", "c", "d"].map((id, i) =>
+      status(id, { members: withLearner, ...over[i] })), 0));
+
+  expect(links()).toEqual([]);
+  expect(links({}, { role: "leader" })).toEqual([["a", "b"], ["b", "c"], ["b", "d"]]);
+  expect(links({ role: "leader" }, { isolated: true }, { stopped: true })).toEqual([["a", "d"]]);
+  expect(links({ role: "leader", isolated: true })).toEqual([]);
+  // Learner には投票を依頼しない。候補者同士の線は重ねない。
+  expect(links({ role: "candidate" }, { role: "candidate" })).toEqual([
+    ["a", "b"], ["a", "c"], ["b", "c"],
+  ]);
 });

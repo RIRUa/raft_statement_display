@@ -275,6 +275,31 @@ export function isStaleLeader(state: ClusterState, id: string): boolean {
   );
 }
 
+/**
+ * 実際に通信する組。Leader は全メンバーへ、Candidate は投票メンバーへ送る。
+ * Follower 同士は通信しないので含まない。
+ */
+export function linksOf(state: ClusterState): [string, string][] {
+  const links = new Map<string, [string, string]>();
+  for (const { id, status } of Object.values(state.nodes)) {
+    if (!status || status.role === "follower" || !canTalk(state, id)) continue;
+    for (const m of status.members) {
+      if (m.id === id || !canTalk(state, m.id)) continue;
+      if (status.role === "candidate" && !m.voter) continue;
+      // 互いに送り合う組も 1 本にまとめる。
+      const pair: [string, string] = id < m.id ? [id, m.id] : [m.id, id];
+      links.set(pair.join("/"), pair);
+    }
+  }
+  return [...links.values()];
+}
+
+/** 到達でき、停止も分断もしていない。 */
+function canTalk(state: ClusterState, id: string): boolean {
+  const n = state.nodes[id];
+  return !!n?.reachable && !!n.status && !n.status.stopped && !n.status.isolated;
+}
+
 export interface Quorum {
   voters: number;
   needed: number;
@@ -284,10 +309,7 @@ export interface Quorum {
 
 export function quorumOf(state: ClusterState): Quorum {
   const voters = membersOf(state).filter((m) => m.voter);
-  const healthy = voters.filter((m) => {
-    const n = state.nodes[m.id];
-    return n?.reachable && n.status && !n.status.stopped && !n.status.isolated;
-  }).length;
+  const healthy = voters.filter((m) => canTalk(state, m.id)).length;
   return {
     voters: voters.length,
     needed: Math.floor(voters.length / 2) + 1,

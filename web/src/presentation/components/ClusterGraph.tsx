@@ -3,7 +3,7 @@
 import { useAtomValue } from "jotai";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { PACKET_MS } from "@/domain/cluster";
-import { nodesAtom, packetsAtom, type NodeView } from "../atoms/cluster";
+import { linksAtom, nodesAtom, packetsAtom, type NodeView } from "../atoms/cluster";
 import { conditionIcons, conditionLabels } from "../labels";
 
 const W = 640;
@@ -19,6 +19,7 @@ interface Point {
 
 export function ClusterGraph() {
   const nodes = useAtomValue(nodesAtom);
+  const links = useAtomValue(linksAtom);
   const packets = useAtomValue(packetsAtom);
   const at = new Map<string, Point>(
     nodes.map((n, i) => {
@@ -29,22 +30,18 @@ export function ClusterGraph() {
       ];
     }),
   );
-  const links = nodes.flatMap((a, i) =>
-    nodes.slice(i + 1).map((b) => [a, b] as const),
-  );
 
   return (
     <section className="panel graph">
       <h2>クラスタ</h2>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="ノード間の通信図">
         {links.map(([a, b]) => {
-          const p = at.get(a.id)!;
-          const q = at.get(b.id)!;
-          const cut = isCut(a) || isCut(b);
+          const p = at.get(a)!;
+          const q = at.get(b)!;
           return (
             <line
-              key={`${a.id}/${b.id}`}
-              className={cut ? "link cut" : "link"}
+              key={`${a}/${b}`}
+              className="link"
               x1={p.x}
               y1={p.y}
               x2={q.x}
@@ -87,14 +84,6 @@ export function ClusterGraph() {
         <li><i className="arc" />選挙タイムアウトまでの残り</li>
       </ul>
     </section>
-  );
-}
-
-function isCut(n: NodeView): boolean {
-  return (
-    n.condition === "stopped" ||
-    n.condition === "unreachable" ||
-    (n.status?.isolated ?? false)
   );
 }
 
